@@ -1,88 +1,67 @@
 const express = require('express');
 const cors = require('cors');
 const helmet = require('helmet');
+const path = require('path');
 
+const authRouter = require('./routes/auth');
 const propertiesRouter = require('./routes/properties');
 const calculatorRouter = require('./routes/calculator');
 const dueDiligenceRouter = require('./routes/dueDiligence');
 const renovationRouter = require('./routes/renovation');
 const expensesRouter = require('./routes/expenses');
 const documentsRouter = require('./routes/documents');
+const { requireAuth } = require('./middleware/auth');
 const { errorHandler, notFound } = require('./middleware/errorHandler');
 
 const app = express();
 
-app.use(helmet());
+app.use(helmet({
+  contentSecurityPolicy: {
+    directives: {
+      defaultSrc: ["'self'"],
+      scriptSrc: ["'self'", "'unsafe-inline'"],
+      styleSrc: ["'self'", "'unsafe-inline'", 'https://fonts.googleapis.com'],
+      fontSrc: ["'self'", 'https://fonts.gstatic.com'],
+      imgSrc: ["'self'", 'data:', 'blob:'],
+    },
+  },
+}));
 app.use(cors());
 app.use(express.json());
+
+// Serve uploaded files
+app.use('/uploads', express.static(path.join(__dirname, '../data/uploads')));
+
+// Serve frontend
+app.use(express.static(path.join(__dirname, '../public')));
 
 // Health check
 app.get('/health', (req, res) => {
   res.json({ status: 'ok', app: 'PH House Flipping API', version: '1.0.0' });
 });
 
-// API info
-app.get('/', (req, res) => {
-  res.json({
-    name: 'Philippines House Flipping API',
-    version: '1.0.0',
-    description: 'Track, analyze, and manage your real estate flipping deals in the Philippines',
-    endpoints: {
-      properties: {
-        'GET /properties': 'List all properties (filter by status, city, type)',
-        'POST /properties': 'Add a new property',
-        'GET /properties/stats/dashboard': 'Portfolio dashboard summary',
-        'GET /properties/:id': 'Get full property details',
-        'PUT /properties/:id': 'Update property',
-        'DELETE /properties/:id': 'Delete property',
-      },
-      calculator: {
-        'POST /calculator/70-rule': '70% Rule — compute max buying price',
-        'POST /calculator/roi': 'Full ROI analysis with PH taxes',
-        'POST /calculator/amortization': 'Pag-IBIG / bank loan amortization',
-        'POST /calculator/holding-costs': 'Estimate holding/carrying costs',
-        'POST /calculator/full-deal': 'All-in-one deal analyzer',
-      },
-      dueDiligence: {
-        'GET /properties/:id/due-diligence': 'Get due diligence record',
-        'POST /properties/:id/due-diligence': 'Create due diligence record',
-        'PUT /properties/:id/due-diligence': 'Update checklist items',
-        'GET /properties/:id/due-diligence/checklist': 'Full checklist with pass/fail verdict',
-      },
-      renovation: {
-        'GET /properties/:id/renovations': 'List renovation projects',
-        'POST /properties/:id/renovations': 'Create renovation project',
-        'GET /properties/:id/renovations/:pid': 'Get project with items',
-        'PUT /properties/:id/renovations/:pid': 'Update project',
-        'DELETE /properties/:id/renovations/:pid': 'Delete project',
-        'GET /properties/:id/renovations/:pid/items': 'List renovation items',
-        'POST /properties/:id/renovations/:pid/items': 'Add item to project',
-        'PUT /properties/:id/renovations/:pid/items/:iid': 'Update item',
-        'DELETE /properties/:id/renovations/:pid/items/:iid': 'Delete item',
-      },
-      expenses: {
-        'GET /properties/:id/expenses': 'List all expenses with category totals',
-        'POST /properties/:id/expenses': 'Add expense',
-        'PUT /properties/:id/expenses/:eid': 'Update expense',
-        'DELETE /properties/:id/expenses/:eid': 'Delete expense',
-        'GET /properties/:id/expenses/categories/list': 'List expense categories',
-      },
-      documents: {
-        'GET /properties/:id/documents': 'List uploaded documents',
-        'POST /properties/:id/documents': 'Add document record',
-        'DELETE /properties/:id/documents/:did': 'Delete document',
-        'GET /properties/:id/documents/required/checklist': 'Required documents checklist',
-      },
-    },
-  });
-});
+// Auth routes (public)
+app.use('/auth', authRouter);
 
-app.use('/properties', propertiesRouter);
+// Calculator routes (public — no auth needed for calculations)
 app.use('/calculator', calculatorRouter);
-app.use('/properties/:propertyId/due-diligence', dueDiligenceRouter);
-app.use('/properties/:propertyId/renovations', renovationRouter);
-app.use('/properties/:propertyId/expenses', expensesRouter);
-app.use('/properties/:propertyId/documents', documentsRouter);
+
+// Protected API routes
+app.use('/properties', requireAuth, propertiesRouter);
+app.use('/properties/:propertyId/due-diligence', requireAuth, dueDiligenceRouter);
+app.use('/properties/:propertyId/renovations', requireAuth, renovationRouter);
+app.use('/properties/:propertyId/expenses', requireAuth, expensesRouter);
+app.use('/properties/:propertyId/documents', requireAuth, documentsRouter);
+
+// SPA fallback — serve index.html for any non-API route (Express 5 wildcard syntax)
+app.get('/{*path}', (req, res, next) => {
+  if (req.path.startsWith('/auth') || req.path.startsWith('/health') ||
+      req.path.startsWith('/properties') || req.path.startsWith('/calculator') ||
+      req.path.startsWith('/uploads')) {
+    return next();
+  }
+  res.sendFile(path.join(__dirname, '../public/index.html'));
+});
 
 app.use(notFound);
 app.use(errorHandler);

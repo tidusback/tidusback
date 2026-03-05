@@ -16,14 +16,24 @@ function getDb() {
     db.pragma('journal_mode = WAL');
     db.pragma('foreign_keys = ON');
     initSchema(db);
+    runMigrations(db);
   }
   return db;
 }
 
 function initSchema(db) {
   db.exec(`
+    CREATE TABLE IF NOT EXISTS users (
+      id TEXT PRIMARY KEY,
+      email TEXT NOT NULL UNIQUE,
+      password_hash TEXT NOT NULL,
+      name TEXT NOT NULL,
+      created_at TEXT DEFAULT (datetime('now'))
+    );
+
     CREATE TABLE IF NOT EXISTS properties (
       id TEXT PRIMARY KEY,
+      user_id TEXT REFERENCES users(id) ON DELETE CASCADE,
       name TEXT NOT NULL,
       address TEXT NOT NULL,
       city TEXT NOT NULL,
@@ -120,11 +130,26 @@ function initSchema(db) {
       doc_type TEXT NOT NULL,
       description TEXT,
       file_name TEXT,
+      original_name TEXT,
       url TEXT,
+      file_size INTEGER,
+      mime_type TEXT,
       notes TEXT,
       uploaded_at TEXT DEFAULT (datetime('now'))
     );
   `);
+}
+
+function runMigrations(db) {
+  const migrations = [
+    `ALTER TABLE properties ADD COLUMN user_id TEXT REFERENCES users(id) ON DELETE CASCADE`,
+    `ALTER TABLE documents ADD COLUMN original_name TEXT`,
+    `ALTER TABLE documents ADD COLUMN file_size INTEGER`,
+    `ALTER TABLE documents ADD COLUMN mime_type TEXT`,
+  ];
+  for (const sql of migrations) {
+    try { db.exec(sql); } catch (_) {}
+  }
 }
 
 module.exports = { getDb };

@@ -37,14 +37,14 @@ router.get('/', (req, res, next) => {
       FROM properties p
       LEFT JOIN expenses e ON e.property_id = p.id
     `;
-    const conditions = [];
-    const params = [];
+    const conditions = ['p.user_id = ?'];
+    const params = [req.user.id];
 
     if (status) { conditions.push('p.status = ?'); params.push(status); }
     if (city) { conditions.push('p.city LIKE ?'); params.push(`%${city}%`); }
     if (type) { conditions.push('p.property_type = ?'); params.push(type); }
 
-    if (conditions.length) query += ' WHERE ' + conditions.join(' AND ');
+    query += ' WHERE ' + conditions.join(' AND ');
     query += ' GROUP BY p.id ORDER BY p.created_at DESC';
 
     const properties = db.prepare(query).all(...params);
@@ -58,7 +58,7 @@ router.get('/', (req, res, next) => {
 router.get('/:id', (req, res, next) => {
   try {
     const db = getDb();
-    const property = db.prepare('SELECT * FROM properties WHERE id = ?').get(req.params.id);
+    const property = db.prepare('SELECT * FROM properties WHERE id = ? AND user_id = ?').get(req.params.id, req.user.id);
     if (!property) return res.status(404).json({ error: 'Property not found' });
 
     const due_diligence = db.prepare('SELECT * FROM due_diligence WHERE property_id = ?').get(req.params.id);
@@ -121,12 +121,12 @@ router.post('/', (req, res, next) => {
     const id = uuidv4();
     db.prepare(`
       INSERT INTO properties (
-        id, name, address, city, province, property_type, status, source,
+        id, user_id, name, address, city, province, property_type, status, source,
         asking_price, purchase_price, purchase_date, arv, target_selling_price,
         lot_area, floor_area, bedrooms, bathrooms, notes, flood_zone
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(
-      id, name, address, city, province || null, property_type, status, source || null,
+      id, req.user.id, name, address, city, province || null, property_type, status, source || null,
       asking_price || null, purchase_price || null, purchase_date || null,
       arv || null, target_selling_price || null,
       lot_area || null, floor_area || null, bedrooms || null, bathrooms || null,
@@ -144,7 +144,7 @@ router.post('/', (req, res, next) => {
 router.put('/:id', (req, res, next) => {
   try {
     const db = getDb();
-    const property = db.prepare('SELECT * FROM properties WHERE id = ?').get(req.params.id);
+    const property = db.prepare('SELECT * FROM properties WHERE id = ? AND user_id = ?').get(req.params.id, req.user.id);
     if (!property) return res.status(404).json({ error: 'Property not found' });
 
     const allowedFields = [
@@ -182,7 +182,7 @@ router.put('/:id', (req, res, next) => {
 router.delete('/:id', (req, res, next) => {
   try {
     const db = getDb();
-    const property = db.prepare('SELECT * FROM properties WHERE id = ?').get(req.params.id);
+    const property = db.prepare('SELECT * FROM properties WHERE id = ? AND user_id = ?').get(req.params.id, req.user.id);
     if (!property) return res.status(404).json({ error: 'Property not found' });
 
     db.prepare('DELETE FROM properties WHERE id = ?').run(req.params.id);
@@ -199,21 +199,21 @@ router.get('/stats/dashboard', (req, res, next) => {
 
     const byStatus = db.prepare(`
       SELECT status, COUNT(*) as count, SUM(purchase_price) as total_invested
-      FROM properties GROUP BY status
-    `).all();
+      FROM properties WHERE user_id = ? GROUP BY status
+    `).all(req.user.id);
 
     const sold = db.prepare(`
       SELECT
         COUNT(*) as count,
         SUM(actual_selling_price - purchase_price) as gross_profit,
         AVG((actual_selling_price - purchase_price) / purchase_price * 100) as avg_roi
-      FROM properties WHERE status = 'sold' AND actual_selling_price IS NOT NULL
-    `).get();
+      FROM properties WHERE status = 'sold' AND actual_selling_price IS NOT NULL AND user_id = ?
+    `).get(req.user.id);
 
     const active = db.prepare(`
       SELECT COUNT(*) as count, SUM(purchase_price) as total_value
-      FROM properties WHERE status IN ('purchased', 'renovating', 'for_sale')
-    `).get();
+      FROM properties WHERE status IN ('purchased', 'renovating', 'for_sale') AND user_id = ?
+    `).get(req.user.id);
 
     res.json({
       data: {
