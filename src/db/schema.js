@@ -61,19 +61,35 @@ function initSchema(db) {
     CREATE TABLE IF NOT EXISTS due_diligence (
       id TEXT PRIMARY KEY,
       property_id TEXT NOT NULL REFERENCES properties(id) ON DELETE CASCADE,
+      -- Title & Legal
       clean_title INTEGER DEFAULT 0,
       updated_taxes INTEGER DEFAULT 0,
       no_boundary_issues INTEGER DEFAULT 0,
       no_occupants INTEGER DEFAULT 0,
       right_of_way INTEGER DEFAULT 0,
       safe_flood_score INTEGER DEFAULT 0,
+      -- New PH-specific checks
+      seller_verified INTEGER DEFAULT 0,
+      no_court_cases INTEGER DEFAULT 0,
+      no_undisclosed_liens INTEGER DEFAULT 0,
+      dar_clearance INTEGER DEFAULT 0,
+      building_permit_ok INTEGER DEFAULT 0,
+      physical_inspection INTEGER DEFAULT 0,
+      -- Title details
       title_number TEXT,
+      title_type TEXT,
       title_verified_date TEXT,
       tax_declaration_number TEXT,
       tax_updated_year INTEGER,
       encumbrances TEXT,
       zoning TEXT,
       annotations TEXT,
+      -- Inspection notes
+      inspection_notes TEXT,
+      structural_condition TEXT,
+      electrical_condition TEXT,
+      plumbing_condition TEXT,
+      roof_condition TEXT,
       created_at TEXT DEFAULT (datetime('now')),
       updated_at TEXT DEFAULT (datetime('now'))
     );
@@ -137,15 +153,59 @@ function initSchema(db) {
       notes TEXT,
       uploaded_at TEXT DEFAULT (datetime('now'))
     );
+
+    CREATE TABLE IF NOT EXISTS comps (
+      id TEXT PRIMARY KEY,
+      property_id TEXT NOT NULL REFERENCES properties(id) ON DELETE CASCADE,
+      address TEXT NOT NULL,
+      city TEXT,
+      sale_price REAL NOT NULL,
+      lot_area REAL,
+      floor_area REAL,
+      bedrooms INTEGER,
+      property_type TEXT,
+      condition TEXT,
+      sale_date TEXT,
+      distance_km REAL,
+      notes TEXT,
+      created_at TEXT DEFAULT (datetime('now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS milestones (
+      id TEXT PRIMARY KEY,
+      property_id TEXT NOT NULL REFERENCES properties(id) ON DELETE CASCADE,
+      name TEXT NOT NULL,
+      target_date TEXT,
+      actual_date TEXT,
+      status TEXT DEFAULT 'pending',
+      notes TEXT,
+      sort_order INTEGER DEFAULT 0,
+      created_at TEXT DEFAULT (datetime('now')),
+      updated_at TEXT DEFAULT (datetime('now'))
+    );
   `);
 }
 
 function runMigrations(db) {
   const migrations = [
+    // Original migrations
     `ALTER TABLE properties ADD COLUMN user_id TEXT REFERENCES users(id) ON DELETE CASCADE`,
     `ALTER TABLE documents ADD COLUMN original_name TEXT`,
     `ALTER TABLE documents ADD COLUMN file_size INTEGER`,
     `ALTER TABLE documents ADD COLUMN mime_type TEXT`,
+    // New DD fields
+    `ALTER TABLE due_diligence ADD COLUMN seller_verified INTEGER DEFAULT 0`,
+    `ALTER TABLE due_diligence ADD COLUMN no_court_cases INTEGER DEFAULT 0`,
+    `ALTER TABLE due_diligence ADD COLUMN no_undisclosed_liens INTEGER DEFAULT 0`,
+    `ALTER TABLE due_diligence ADD COLUMN dar_clearance INTEGER DEFAULT 0`,
+    `ALTER TABLE due_diligence ADD COLUMN building_permit_ok INTEGER DEFAULT 0`,
+    `ALTER TABLE due_diligence ADD COLUMN physical_inspection INTEGER DEFAULT 0`,
+    `ALTER TABLE due_diligence ADD COLUMN title_type TEXT`,
+    `ALTER TABLE due_diligence ADD COLUMN inspection_notes TEXT`,
+    `ALTER TABLE due_diligence ADD COLUMN structural_condition TEXT`,
+    `ALTER TABLE due_diligence ADD COLUMN electrical_condition TEXT`,
+    `ALTER TABLE due_diligence ADD COLUMN plumbing_condition TEXT`,
+    `ALTER TABLE due_diligence ADD COLUMN roof_condition TEXT`,
   ];
   for (const sql of migrations) {
     try { db.exec(sql); } catch (_) {}

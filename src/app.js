@@ -10,6 +10,8 @@ const dueDiligenceRouter = require('./routes/dueDiligence');
 const renovationRouter = require('./routes/renovation');
 const expensesRouter = require('./routes/expenses');
 const documentsRouter = require('./routes/documents');
+const compsRouter = require('./routes/comps');
+const milestonesRouter = require('./routes/milestones');
 const { requireAuth } = require('./middleware/auth');
 const { errorHandler, notFound } = require('./middleware/errorHandler');
 
@@ -37,7 +39,7 @@ app.use(express.static(path.join(__dirname, '../public')));
 
 // Health check
 app.get('/health', (req, res) => {
-  res.json({ status: 'ok', app: 'PH House Flipping API', version: '1.0.0' });
+  res.json({ status: 'ok', app: 'PH House Flipping API', version: '2.0.0' });
 });
 
 // Auth routes (public)
@@ -52,6 +54,8 @@ app.use('/properties/:propertyId/due-diligence', requireAuth, dueDiligenceRouter
 app.use('/properties/:propertyId/renovations', requireAuth, renovationRouter);
 app.use('/properties/:propertyId/expenses', requireAuth, expensesRouter);
 app.use('/properties/:propertyId/documents', requireAuth, documentsRouter);
+app.use('/properties/:propertyId/comps', requireAuth, compsRouter);
+app.use('/properties/:propertyId/milestones', requireAuth, milestonesRouter);
 
 // SPA fallback — serve index.html for any non-API route (Express 5 wildcard syntax)
 app.get('/{*path}', (req, res, next) => {

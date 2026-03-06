@@ -131,6 +131,23 @@ const API = (() => {
       fullDeal: (data) => post('/calculator/full-deal', data),
       amortization: (data) => post('/calculator/amortization', data),
       holdingCosts: (data) => post('/calculator/holding-costs', data),
+      closingCosts: (data) => post('/calculator/closing-costs', data),
+    },
+
+    // Comparable Sales (Comps)
+    comps: {
+      list: (pid) => get(`/properties/${pid}/comps`),
+      create: (pid, data) => post(`/properties/${pid}/comps`, data),
+      delete: (pid, cid) => del(`/properties/${pid}/comps/${cid}`),
+    },
+
+    // Milestones / Timeline
+    milestones: {
+      list: (pid) => get(`/properties/${pid}/milestones`),
+      create: (pid, data) => post(`/properties/${pid}/milestones`, data),
+      seed: (pid) => post(`/properties/${pid}/milestones/seed`, {}),
+      update: (pid, mid, data) => put(`/properties/${pid}/milestones/${mid}`, data),
+      delete: (pid, mid) => del(`/properties/${pid}/milestones/${mid}`),
     },
   };
 })();

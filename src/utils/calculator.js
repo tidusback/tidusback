@@ -25,28 +25,43 @@ function calculate70PercentRule({ arv, renovationCost }) {
 }
 
 /**
- * Full ROI Calculation for a completed or projected flip
+ * Full ROI Calculation for a completed or projected flip (PH-corrected rates)
+ * - CGT 6% on SELLER side
+ * - DST 1.5% on BUYER side (not deducted from seller net)
+ * - Local Transfer Tax 0.75% on BUYER side
+ * - Agent commission 5% on SELLER side
  */
 function calculateROI({
   purchasePrice,
   renovationCost,
   holdingCosts = 0,
   sellingPrice,
-  transferTaxRate = 0.005,  // 0.5% documentary stamp
-  capitalGainsTaxRate = 0.06, // 6% CGT in PH
-  agentCommissionRate = 0.05, // typical 5% agent fee
-  contingencyRate = 0.10,    // 10% contingency on reno
+  capitalGainsTaxRate = 0.06,   // 6% CGT (PH) — paid by seller
+  agentCommissionRate = 0.05,   // 5% broker commission — paid by seller
+  contingencyRate = 0.10,       // 10% contingency on reno
+  // Legacy param kept for backward compat (was incorrectly 0.5% before)
+  transferTaxRate,
+  dstRate = 0.015,              // 1.5% DST (PH) — paid by buyer
+  localTransferTaxRate = 0.0075, // 0.75% LTT — paid by buyer
 }) {
+  // Allow legacy callers to override dstRate via old param name
+  if (transferTaxRate !== undefined) dstRate = transferTaxRate;
+
   const contingency = renovationCost * contingencyRate;
   const totalRenovation = renovationCost + contingency;
   const totalInvestment = purchasePrice + totalRenovation + holdingCosts;
 
-  const transferTax = sellingPrice * transferTaxRate;
+  // Seller costs (reduce net proceeds for the flipper/seller)
   const capitalGainsTax = sellingPrice * capitalGainsTaxRate;
   const agentCommission = sellingPrice * agentCommissionRate;
-  const totalSellingCosts = transferTax + capitalGainsTax + agentCommission;
+  const totalSellerCosts = capitalGainsTax + agentCommission;
 
-  const netProceeds = sellingPrice - totalSellingCosts;
+  // Buyer costs (shown for transparency; buyer pays these separately)
+  const dst = sellingPrice * dstRate;
+  const localTransferTax = sellingPrice * localTransferTaxRate;
+  const totalBuyerCosts = dst + localTransferTax;
+
+  const netProceeds = sellingPrice - totalSellerCosts;
   const grossProfit = sellingPrice - totalInvestment;
   const netProfit = netProceeds - totalInvestment;
   const roiPercent = (netProfit / totalInvestment) * 100;
@@ -59,17 +74,84 @@ function calculateROI({
     holdingCosts,
     totalInvestment,
     sellingPrice,
-    sellingCosts: {
-      transferTax: parseFloat(transferTax.toFixed(2)),
+    sellerCosts: {
       capitalGainsTax: parseFloat(capitalGainsTax.toFixed(2)),
       agentCommission: parseFloat(agentCommission.toFixed(2)),
-      total: parseFloat(totalSellingCosts.toFixed(2)),
+      total: parseFloat(totalSellerCosts.toFixed(2)),
+    },
+    buyerCosts: {
+      documentaryStampTax: parseFloat(dst.toFixed(2)),
+      localTransferTax: parseFloat(localTransferTax.toFixed(2)),
+      total: parseFloat(totalBuyerCosts.toFixed(2)),
+    },
+    // Legacy sellingCosts field kept for backward compat
+    sellingCosts: {
+      transferTax: parseFloat(dst.toFixed(2)),
+      capitalGainsTax: parseFloat(capitalGainsTax.toFixed(2)),
+      agentCommission: parseFloat(agentCommission.toFixed(2)),
+      total: parseFloat(totalSellerCosts.toFixed(2)),
     },
     netProceeds: parseFloat(netProceeds.toFixed(2)),
     grossProfit: parseFloat(grossProfit.toFixed(2)),
     netProfit: parseFloat(netProfit.toFixed(2)),
     roiPercent: parseFloat(roiPercent.toFixed(2)),
     isProfitable: netProfit > 0,
+  };
+}
+
+/**
+ * PH Closing Costs Breakdown
+ * BIR uses the HIGHER of selling price or BIR zonal value for tax base.
+ */
+function computeClosingCosts({
+  sellingPrice,
+  zonalValue = null,
+  agentCommissionRate = 0.05,
+}) {
+  const taxBase = Math.max(sellingPrice, zonalValue || 0);
+  const zonalHigher = zonalValue && zonalValue > sellingPrice;
+
+  // Seller pays
+  const cgt = taxBase * 0.06;
+  const agentCommission = sellingPrice * agentCommissionRate;
+  const totalSellerCosts = cgt + agentCommission;
+
+  // Buyer pays
+  const dst = taxBase * 0.015;
+  const localTransferTax = taxBase * 0.0075;
+
+  // Registration fee — simplified LRA schedule (rough estimate)
+  let registrationFee = 0;
+  if (taxBase <= 20000) registrationFee = 8;
+  else if (taxBase <= 100000) registrationFee = 8 + Math.ceil((taxBase - 20000) / 10000) * 10;
+  else if (taxBase <= 1000000) registrationFee = 88 + Math.ceil((taxBase - 100000) / 10000) * 15;
+  else if (taxBase <= 10000000) registrationFee = 1438 + Math.ceil((taxBase - 1000000) / 10000) * 20;
+  else registrationFee = 19438 + Math.ceil((taxBase - 10000000) / 10000) * 25;
+
+  const notarialFee = Math.max(1000, sellingPrice * 0.001);
+  const totalBuyerCosts = dst + localTransferTax + registrationFee + notarialFee;
+
+  return {
+    taxBase,
+    sellingPrice,
+    zonalValue: zonalValue || null,
+    taxBaseNote: zonalHigher
+      ? `BIR zonal value (${zonalValue.toLocaleString()}) is higher — taxes computed on zonal value`
+      : 'Taxes computed on selling price',
+    sellerPays: {
+      capitalGainsTax: parseFloat(cgt.toFixed(2)),
+      agentCommission: parseFloat(agentCommission.toFixed(2)),
+      total: parseFloat(totalSellerCosts.toFixed(2)),
+    },
+    buyerPays: {
+      documentaryStampTax: parseFloat(dst.toFixed(2)),
+      localTransferTax: parseFloat(localTransferTax.toFixed(2)),
+      registrationFee: parseFloat(registrationFee.toFixed(2)),
+      notarialFee: parseFloat(notarialFee.toFixed(2)),
+      total: parseFloat(totalBuyerCosts.toFixed(2)),
+    },
+    grandTotal: parseFloat((totalSellerCosts + totalBuyerCosts).toFixed(2)),
+    netProceedsForSeller: parseFloat((sellingPrice - totalSellerCosts).toFixed(2)),
   };
 }
 
@@ -150,6 +232,7 @@ function estimateHoldingCosts({
 module.exports = {
   calculate70PercentRule,
   calculateROI,
+  computeClosingCosts,
   estimateLoanAmortization,
   estimateHoldingCosts,
 };

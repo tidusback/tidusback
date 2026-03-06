@@ -4,6 +4,21 @@ const { getDb } = require('../db/schema');
 
 const router = express.Router({ mergeParams: true });
 
+const BOOL_FIELDS = [
+  'clean_title', 'updated_taxes', 'no_boundary_issues', 'no_occupants',
+  'right_of_way', 'safe_flood_score',
+  'seller_verified', 'no_court_cases', 'no_undisclosed_liens',
+  'dar_clearance', 'building_permit_ok', 'physical_inspection',
+];
+
+const TEXT_FIELDS = [
+  'title_number', 'title_type', 'title_verified_date',
+  'tax_declaration_number', 'tax_updated_year',
+  'encumbrances', 'zoning', 'annotations',
+  'inspection_notes', 'structural_condition', 'electrical_condition',
+  'plumbing_condition', 'roof_condition',
+];
+
 // GET /properties/:propertyId/due-diligence
 router.get('/', (req, res, next) => {
   try {
@@ -20,7 +35,7 @@ router.get('/', (req, res, next) => {
   }
 });
 
-// POST /properties/:propertyId/due-diligence - create or replace
+// POST /properties/:propertyId/due-diligence - create
 router.post('/', (req, res, next) => {
   try {
     const db = getDb();
@@ -35,29 +50,17 @@ router.post('/', (req, res, next) => {
       });
     }
 
-    const {
-      clean_title = 0, updated_taxes = 0, no_boundary_issues = 0,
-      no_occupants = 0, right_of_way = 0, safe_flood_score = 0,
-      title_number, title_verified_date, tax_declaration_number,
-      tax_updated_year, encumbrances, zoning, annotations,
-    } = req.body;
-
     const id = uuidv4();
-    db.prepare(`
-      INSERT INTO due_diligence (
-        id, property_id, clean_title, updated_taxes, no_boundary_issues,
-        no_occupants, right_of_way, safe_flood_score, title_number,
-        title_verified_date, tax_declaration_number, tax_updated_year,
-        encumbrances, zoning, annotations
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `).run(
+    const body = req.body;
+
+    const cols = ['id', 'property_id', ...BOOL_FIELDS, ...TEXT_FIELDS];
+    const vals = [
       id, req.params.propertyId,
-      clean_title ? 1 : 0, updated_taxes ? 1 : 0, no_boundary_issues ? 1 : 0,
-      no_occupants ? 1 : 0, right_of_way ? 1 : 0, safe_flood_score ? 1 : 0,
-      title_number || null, title_verified_date || null,
-      tax_declaration_number || null, tax_updated_year || null,
-      encumbrances || null, zoning || null, annotations || null
-    );
+      ...BOOL_FIELDS.map(f => body[f] ? 1 : 0),
+      ...TEXT_FIELDS.map(f => body[f] || null),
+    ];
+
+    db.prepare(`INSERT INTO due_diligence (${cols.join(', ')}) VALUES (${cols.map(() => '?').join(', ')})`).run(...vals);
 
     const dd = db.prepare('SELECT * FROM due_diligence WHERE id = ?').get(id);
     res.status(201).json({ data: { ...dd, score: computeScore(dd) } });
@@ -66,7 +69,7 @@ router.post('/', (req, res, next) => {
   }
 });
 
-// PUT /properties/:propertyId/due-diligence - update checklist
+// PUT /properties/:propertyId/due-diligence - update
 router.put('/', (req, res, next) => {
   try {
     const db = getDb();
@@ -77,22 +80,12 @@ router.put('/', (req, res, next) => {
       });
     }
 
-    const allowedFields = [
-      'clean_title', 'updated_taxes', 'no_boundary_issues', 'no_occupants',
-      'right_of_way', 'safe_flood_score', 'title_number', 'title_verified_date',
-      'tax_declaration_number', 'tax_updated_year', 'encumbrances', 'zoning', 'annotations',
-    ];
-
-    const booleanFields = [
-      'clean_title', 'updated_taxes', 'no_boundary_issues',
-      'no_occupants', 'right_of_way', 'safe_flood_score',
-    ];
-
     const updates = {};
-    for (const field of allowedFields) {
-      if (req.body[field] !== undefined) {
-        updates[field] = booleanFields.includes(field) ? (req.body[field] ? 1 : 0) : req.body[field];
-      }
+    for (const field of BOOL_FIELDS) {
+      if (req.body[field] !== undefined) updates[field] = req.body[field] ? 1 : 0;
+    }
+    for (const field of TEXT_FIELDS) {
+      if (req.body[field] !== undefined) updates[field] = req.body[field];
     }
 
     if (Object.keys(updates).length === 0) {
@@ -113,7 +106,6 @@ router.put('/', (req, res, next) => {
 });
 
 // GET /properties/:propertyId/due-diligence/checklist
-// Returns checklist format with pass/fail status
 router.get('/checklist', (req, res, next) => {
   try {
     const db = getDb();
@@ -123,14 +115,41 @@ router.get('/checklist', (req, res, next) => {
     const dd = db.prepare('SELECT * FROM due_diligence WHERE property_id = ?').get(req.params.propertyId);
 
     const checks = [
+      // ── TITLE & OWNERSHIP ──
       {
         key: 'clean_title',
-        label: 'Clean Title',
-        description: 'TCT/CCT verified with no liens, encumbrances, or adverse claims',
+        label: 'Clean Title (TCT/CCT)',
+        description: 'Verified with Registry of Deeds — no liens, encumbrances, or adverse claims',
         passed: dd ? Boolean(dd.clean_title) : null,
-        detail: dd?.title_number ? `Title No: ${dd.title_number}` : null,
+        detail: dd?.title_number ? `Title No: ${dd.title_number}${dd.title_type ? ' (' + dd.title_type + ')' : ''}` : null,
         critical: true,
+        category: 'Title & Ownership',
       },
+      {
+        key: 'seller_verified',
+        label: 'Seller Identity Verified',
+        description: 'Valid government ID presented; seller has authority to sell (not heir, attorney, or third party without proper docs)',
+        passed: dd ? Boolean(dd.seller_verified) : null,
+        critical: true,
+        category: 'Title & Ownership',
+      },
+      {
+        key: 'no_court_cases',
+        label: 'No Pending Court Cases / Lis Pendens',
+        description: 'No adverse claims, lis pendens, or active litigation found on the title',
+        passed: dd ? Boolean(dd.no_court_cases) : null,
+        critical: true,
+        category: 'Title & Ownership',
+      },
+      {
+        key: 'no_undisclosed_liens',
+        label: 'No Undisclosed Mortgages / Liens',
+        description: 'No hidden bank loans, REM, or HELOC using the property as collateral',
+        passed: dd ? Boolean(dd.no_undisclosed_liens) : null,
+        critical: true,
+        category: 'Title & Ownership',
+      },
+      // ── TAX & COMPLIANCE ──
       {
         key: 'updated_taxes',
         label: 'Updated Real Property Tax',
@@ -138,35 +157,66 @@ router.get('/checklist', (req, res, next) => {
         passed: dd ? Boolean(dd.updated_taxes) : null,
         detail: dd?.tax_updated_year ? `Updated to: ${dd.tax_updated_year}` : null,
         critical: true,
+        category: 'Tax & Compliance',
       },
+      {
+        key: 'dar_clearance',
+        label: 'DAR Clearance (if applicable)',
+        description: 'DAR clearance obtained for CLOA/agricultural lands. Not required for TCT residential properties.',
+        passed: dd ? Boolean(dd.dar_clearance) : null,
+        critical: false,
+        category: 'Tax & Compliance',
+      },
+      {
+        key: 'building_permit_ok',
+        label: 'Building Permits & Occupancy Certificate',
+        description: 'All structures have valid building permits and Certificate of Occupancy from LGU',
+        passed: dd ? Boolean(dd.building_permit_ok) : null,
+        critical: false,
+        category: 'Tax & Compliance',
+      },
+      // ── PHYSICAL & LOCATION ──
       {
         key: 'no_boundary_issues',
         label: 'No Boundary Issues',
-        description: 'Lot boundaries match the title and no encroachments',
+        description: 'Lot boundaries match the title — verified by a licensed geodetic engineer',
         passed: dd ? Boolean(dd.no_boundary_issues) : null,
         critical: true,
+        category: 'Physical & Location',
       },
       {
         key: 'no_occupants',
-        label: 'No Illegal Occupants',
-        description: 'Property is free of informal settlers or tenants with rights',
+        label: 'No Illegal Occupants / Squatters',
+        description: 'Property is free of informal settlers or tenants with legal rights',
         passed: dd ? Boolean(dd.no_occupants) : null,
         critical: true,
+        category: 'Physical & Location',
       },
       {
         key: 'right_of_way',
         label: 'Right of Way Secured',
-        description: 'Property has legal access to a public road',
+        description: 'Property has legal, unobstructed access to a public road',
         passed: dd ? Boolean(dd.right_of_way) : null,
         critical: false,
+        category: 'Physical & Location',
       },
       {
         key: 'safe_flood_score',
-        label: 'Safe Flood Zone',
-        description: 'Property is not in a flood-prone or hazard zone (check PAGASA/PHIVOLCS)',
+        label: 'Safe Flood / Hazard Zone',
+        description: 'Property is not in a flood-prone, liquefaction, or landslide zone (verify with PAGASA & PHIVOLCS maps)',
         passed: dd ? Boolean(dd.safe_flood_score) : null,
         detail: property.flood_zone ? `Flood zone: ${property.flood_zone}` : null,
         critical: false,
+        category: 'Physical & Location',
+      },
+      {
+        key: 'physical_inspection',
+        label: 'Physical Inspection Completed',
+        description: 'Full structural, electrical, plumbing, and roofing inspection done',
+        passed: dd ? Boolean(dd.physical_inspection) : null,
+        detail: dd?.inspection_notes ? dd.inspection_notes : null,
+        critical: false,
+        category: 'Physical & Location',
       },
     ];
 
@@ -179,6 +229,13 @@ router.get('/checklist', (req, res, next) => {
       data: {
         property: { id: property.id, name: property.name, address: property.address },
         checks,
+        conditionReport: dd ? {
+          structural: dd.structural_condition || null,
+          electrical: dd.electrical_condition || null,
+          plumbing: dd.plumbing_condition || null,
+          roof: dd.roof_condition || null,
+          inspectionNotes: dd.inspection_notes || null,
+        } : null,
         summary: {
           score,
           allPassed,
@@ -200,15 +257,12 @@ router.get('/checklist', (req, res, next) => {
 });
 
 function computeScore(dd) {
-  const checks = [
-    'clean_title', 'updated_taxes', 'no_boundary_issues',
-    'no_occupants', 'right_of_way', 'safe_flood_score',
-  ];
-  const passed = checks.filter(k => dd[k]).length;
+  const allChecks = [...BOOL_FIELDS];
+  const passed = allChecks.filter(k => dd[k]).length;
   return {
     passed,
-    total: checks.length,
-    percent: Math.round((passed / checks.length) * 100),
+    total: allChecks.length,
+    percent: Math.round((passed / allChecks.length) * 100),
   };
 }
 

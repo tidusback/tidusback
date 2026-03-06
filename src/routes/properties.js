@@ -74,6 +74,17 @@ router.get('/:id', (req, res, next) => {
 
     const totalExpenses = expenses.reduce((sum, e) => sum + e.amount, 0);
     const totalRenovationCost = renovation_projects.reduce((sum, p) => sum + p.actual_spent, 0);
+    const totalInvestment = (property.purchase_price || 0) + totalExpenses + totalRenovationCost;
+
+    // Break-even: minimum selling price to cover all costs + taxes the seller pays
+    // Seller pays CGT (6%) + agent commission (5%) = 11% of selling price
+    // So: sellingPrice - 0.11 * sellingPrice = totalInvestment
+    //     sellingPrice * 0.89 = totalInvestment
+    //     sellingPrice = totalInvestment / 0.89
+    const breakEvenSellingPrice = totalInvestment > 0 ? Math.ceil(totalInvestment / 0.89) : null;
+    const projectedNetProfit = property.target_selling_price
+      ? property.target_selling_price * 0.89 - totalInvestment
+      : null;
 
     res.json({
       data: {
@@ -85,9 +96,15 @@ router.get('/:id', (req, res, next) => {
         financials: {
           totalExpenses,
           totalRenovationCost,
-          totalInvestment: (property.purchase_price || 0) + totalExpenses + totalRenovationCost,
+          totalInvestment,
+          breakEvenSellingPrice,
+          projectedNetProfit,
           realizedProfit: property.actual_selling_price
             ? property.actual_selling_price - (property.purchase_price || 0) - totalExpenses - totalRenovationCost
+            : null,
+          // 70% rule check
+          maxBuyingPrice70Rule: property.arv
+            ? property.arv * 0.7 - (totalRenovationCost || 0)
             : null,
         },
       },

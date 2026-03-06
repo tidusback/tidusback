@@ -2,6 +2,7 @@ const express = require('express');
 const {
   calculate70PercentRule,
   calculateROI,
+  computeClosingCosts,
   estimateLoanAmortization,
   estimateHoldingCosts,
 } = require('../utils/calculator');
@@ -76,10 +77,12 @@ router.post('/roi', (req, res, next) => {
     res.json({
       data: result,
       defaults: {
-        transferTaxRate: '0.5% (PH Documentary Stamp)',
-        capitalGainsTaxRate: '6% (PH CGT for real property)',
-        agentCommissionRate: '5% (standard PH agent commission)',
+        dstRate: '1.5% Documentary Stamp Tax (PH) — paid by buyer',
+        localTransferTaxRate: '0.75% Local Transfer Tax — paid by buyer',
+        capitalGainsTaxRate: '6% CGT (PH) — paid by seller',
+        agentCommissionRate: '5% broker commission — paid by seller',
         contingencyRate: '10% of renovation cost',
+        note: 'Seller pays CGT + agent commission. Buyer pays DST + LTT + registration + notarial fees.',
       },
     });
   } catch (err) {
@@ -191,6 +194,39 @@ router.post('/full-deal', (req, res, next) => {
         calculator70Rule: ruleCheck,
         holdingCosts: holdingResult,
         projectedROI: roiResult,
+      },
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// POST /calculator/closing-costs
+// Full PH transaction cost breakdown using BIR zonal value
+router.post('/closing-costs', (req, res, next) => {
+  try {
+    const { sellingPrice, zonalValue, agentCommissionRate } = req.body;
+
+    if (!sellingPrice || typeof sellingPrice !== 'number' || sellingPrice <= 0) {
+      return res.status(400).json({ error: 'sellingPrice must be a positive number' });
+    }
+
+    const params = { sellingPrice };
+    if (zonalValue !== undefined) params.zonalValue = zonalValue;
+    if (agentCommissionRate !== undefined) params.agentCommissionRate = agentCommissionRate;
+
+    const result = computeClosingCosts(params);
+
+    res.json({
+      data: result,
+      guide: {
+        cgt: '6% of tax base (higher of selling price or BIR zonal value) — SELLER pays',
+        dst: '1.5% of tax base — BUYER pays',
+        localTransferTax: '0.75% of tax base — BUYER pays (varies by LGU)',
+        registrationFee: 'LRA schedule (estimated) — BUYER pays',
+        notarialFee: '~0.1% of selling price, min ₱1,000 — negotiable',
+        agentCommission: '5% default, negotiable — SELLER pays',
+        tip: 'Always get BIR zonal value from the Registry of Deeds or BIR before finalizing your offer.',
       },
     });
   } catch (err) {
