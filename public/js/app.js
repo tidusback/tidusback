@@ -583,9 +583,9 @@ async function renderPropertyDetail(id) {
         </div>
       </div>
       <div class="tabs" style="flex-wrap:wrap">
-        ${['overview','due_diligence','renovations','expenses','comps','timeline','documents'].map(t =>
+        ${['overview','due_diligence','renovations','expenses','comps','timeline','documents','marketing'].map(t =>
           `<button class="tab-btn ${t === currentTab ? 'active' : ''}" data-tab="${t}">${
-            {overview:'Overview',due_diligence:'Due Diligence',renovations:'Renovations',expenses:'Expenses',comps:'Comps / ARV',timeline:'Timeline',documents:'Documents'}[t]
+            {overview:'Overview',due_diligence:'Due Diligence',renovations:'Renovations',expenses:'Expenses',comps:'Comps / ARV',timeline:'Timeline',documents:'Documents',marketing:'Marketing'}[t]
           }</button>`
         ).join('')}
       </div>
@@ -633,6 +633,7 @@ async function renderTab(prop, tab) {
   else if (tab === 'comps') renderTabComps(prop, tc);
   else if (tab === 'timeline') renderTabTimeline(prop.id, tc);
   else if (tab === 'documents') renderTabDocuments(prop.id, tc);
+  else if (tab === 'marketing') renderTabMarketing(prop, tc);
 }
 
 function renderTabOverview(prop, tc) {
@@ -1860,6 +1861,228 @@ function renderCalcTab(tab) {
       } catch (err) { toast(err.message, 'error'); }
     };
   }
+}
+
+// ─── TAB: MARKETING ───────────────────────────────────────────────────────────
+
+const CHANNEL_LABELS = {
+  facebook: 'Facebook / Social Media',
+  olx: 'OLX Listing',
+  lamudi: 'Lamudi Listing',
+  email: 'Email Template',
+  flyer: 'Flyer Text',
+  general: 'General',
+};
+
+async function renderTabMarketing(prop, tc) {
+  tc.innerHTML = `<p style="color:var(--text-3)">Loading…</p>`;
+  try {
+    const res = await API.marketing.list(prop.id);
+    const listings = res.data || [];
+    renderMarketingUI(prop, tc, listings);
+  } catch (err) {
+    tc.innerHTML = `<div class="card"><p style="color:var(--danger)">${err.message}</p></div>`;
+  }
+}
+
+function renderMarketingUI(prop, tc, listings) {
+  tc.innerHTML = `
+    <div class="section-header" style="margin-bottom:16px">
+      <h3>Marketing Materials</h3>
+      <button class="btn btn-primary btn-sm" id="gen-listing-btn">+ Generate Listing</button>
+    </div>
+    <div id="marketing-listings">
+      ${listings.length === 0
+        ? `<div class="empty-state"><div class="empty-icon">📢</div><p>No marketing materials yet</p><small>Generate a listing for Facebook, OLX, email, or a flyer</small></div>`
+        : listings.map(marketingListingCard).join('')
+      }
+    </div>
+  `;
+
+  document.getElementById('gen-listing-btn').onclick = () => openGenerateModal(prop, tc);
+
+  document.querySelectorAll('.mkt-edit-btn').forEach(btn => {
+    btn.onclick = () => openEditListingModal(prop, btn.dataset.id, tc);
+  });
+
+  document.querySelectorAll('.mkt-del-btn').forEach(btn => {
+    btn.onclick = () => {
+      openModal('Delete Listing', `<p>Delete this marketing listing?</p>`, async () => {
+        try {
+          await API.marketing.delete(prop.id, btn.dataset.id);
+          toast('Listing deleted', 'info');
+          renderTabMarketing(prop, tc);
+        } catch (err) { toast(err.message, 'error'); }
+      }, 'Delete', true);
+    };
+  });
+
+  document.querySelectorAll('.mkt-copy-btn').forEach(btn => {
+    btn.onclick = async () => {
+      const textarea = document.getElementById('mkt-content-' + btn.dataset.id);
+      if (!textarea) return;
+      try {
+        await navigator.clipboard.writeText(textarea.value);
+        toast('Copied to clipboard!', 'success');
+      } catch (_) {
+        textarea.select();
+        document.execCommand('copy');
+        toast('Copied!', 'success');
+      }
+    };
+  });
+}
+
+function marketingListingCard(l) {
+  const channelLabel = CHANNEL_LABELS[l.channel] || l.channel;
+  const channelIcon = { facebook: '📘', olx: '🛒', lamudi: '🏡', email: '📧', flyer: '📄', general: '📝' }[l.channel] || '📝';
+  return `
+    <div class="card" style="margin-bottom:12px">
+      <div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:10px">
+        <div>
+          <span style="font-weight:600">${l.title}</span>
+          <span class="badge badge-blue" style="margin-left:8px">${channelIcon} ${channelLabel}</span>
+          <div style="font-size:12px;color:var(--text-3);margin-top:2px">Saved ${fmtDate(l.created_at)}</div>
+        </div>
+        <div style="display:flex;gap:6px">
+          <button class="btn btn-secondary btn-sm mkt-copy-btn" data-id="${l.id}" title="Copy to clipboard">Copy</button>
+          <button class="btn-icon mkt-edit-btn" data-id="${l.id}" title="Edit">✏️</button>
+          <button class="btn-icon mkt-del-btn" data-id="${l.id}" title="Delete">🗑</button>
+        </div>
+      </div>
+      <textarea id="mkt-content-${l.id}" style="width:100%;min-height:160px;font-family:monospace;font-size:13px;background:var(--bg-2,#f8f9fa);border:1px solid var(--border);border-radius:6px;padding:10px;resize:vertical" readonly>${escapeHtml(l.content)}</textarea>
+    </div>
+  `;
+}
+
+function escapeHtml(str) {
+  return String(str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function openGenerateModal(prop, tc) {
+  openFormModal('Generate Marketing Listing', `
+    <form id="gen-form">
+      <div class="form-group">
+        <label>Channel / Platform</label>
+        <select name="channel" id="gen-channel">
+          <option value="facebook">📘 Facebook / Social Media</option>
+          <option value="olx">🛒 OLX Listing</option>
+          <option value="lamudi">🏡 Lamudi Listing</option>
+          <option value="email">📧 Email Template</option>
+          <option value="flyer">📄 Flyer Text</option>
+          <option value="general">📝 General</option>
+        </select>
+      </div>
+      <div id="gen-preview" style="display:none">
+        <div class="form-group">
+          <label>Generated Content <small style="color:var(--text-3)">(editable)</small></label>
+          <textarea id="gen-content" style="width:100%;min-height:200px;font-family:monospace;font-size:13px;background:var(--bg-2,#f8f9fa);border:1px solid var(--border);border-radius:6px;padding:10px;resize:vertical"></textarea>
+        </div>
+        <div class="form-group">
+          <label>Listing Title</label>
+          <input type="text" id="gen-title" placeholder="e.g. Facebook Post — Marikina Fixer Upper" />
+        </div>
+      </div>
+      <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px">
+        <button type="button" class="btn btn-secondary" onclick="closeModal()">Cancel</button>
+        <button type="button" class="btn btn-secondary" id="gen-preview-btn">Preview</button>
+        <button type="button" class="btn btn-primary hidden" id="gen-save-btn">Save Listing</button>
+      </div>
+    </form>
+  `);
+
+  document.getElementById('gen-preview-btn').onclick = async () => {
+    const channel = document.getElementById('gen-channel').value;
+    const btn = document.getElementById('gen-preview-btn');
+    btn.disabled = true; btn.textContent = 'Generating…';
+    try {
+      const res = await API.marketing.generate(prop.id, channel);
+      document.getElementById('gen-content').value = res.data.content;
+      document.getElementById('gen-title').value = (CHANNEL_LABELS[channel] || channel) + ' — ' + prop.name;
+      document.getElementById('gen-preview').style.display = '';
+      document.getElementById('gen-save-btn').classList.remove('hidden');
+    } catch (err) {
+      toast(err.message, 'error');
+    } finally {
+      btn.disabled = false; btn.textContent = 'Preview';
+    }
+  };
+
+  document.getElementById('gen-save-btn').onclick = async () => {
+    const channel = document.getElementById('gen-channel').value;
+    const content = document.getElementById('gen-content').value.trim();
+    const title = document.getElementById('gen-title').value.trim() || (CHANNEL_LABELS[channel] + ' — ' + prop.name);
+    const btn = document.getElementById('gen-save-btn');
+    btn.disabled = true; btn.textContent = 'Saving…';
+    try {
+      await API.marketing.save(prop.id, { channel, title, content });
+      toast('Listing saved!', 'success');
+      closeModal();
+      renderTabMarketing(prop, tc);
+    } catch (err) {
+      toast(err.message, 'error');
+      btn.disabled = false; btn.textContent = 'Save Listing';
+    }
+  };
+}
+
+async function openEditListingModal(prop, listingId, tc) {
+  // fetch all listings, find the one
+  let listing;
+  try {
+    const res = await API.marketing.list(prop.id);
+    listing = (res.data || []).find(l => l.id === listingId);
+  } catch (err) {
+    toast(err.message, 'error');
+    return;
+  }
+  if (!listing) return;
+
+  openFormModal('Edit Listing', `
+    <form id="edit-mkt-form">
+      <div class="form-group">
+        <label>Title</label>
+        <input type="text" id="edit-mkt-title" value="${escapeHtml(listing.title)}" />
+      </div>
+      <div class="form-group">
+        <label>Channel</label>
+        <select id="edit-mkt-channel">
+          ${Object.entries(CHANNEL_LABELS).map(([v, l]) =>
+            `<option value="${v}" ${listing.channel === v ? 'selected' : ''}>${l}</option>`
+          ).join('')}
+        </select>
+      </div>
+      <div class="form-group">
+        <label>Content</label>
+        <textarea id="edit-mkt-content" style="width:100%;min-height:200px;font-family:monospace;font-size:13px;background:var(--bg-2,#f8f9fa);border:1px solid var(--border);border-radius:6px;padding:10px;resize:vertical">${escapeHtml(listing.content)}</textarea>
+      </div>
+      <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px">
+        <button type="button" class="btn btn-secondary" onclick="closeModal()">Cancel</button>
+        <button type="button" class="btn btn-primary" id="edit-mkt-save-btn">Save Changes</button>
+      </div>
+    </form>
+  `);
+
+  document.getElementById('edit-mkt-save-btn').onclick = async () => {
+    const title = document.getElementById('edit-mkt-title').value.trim();
+    const channel = document.getElementById('edit-mkt-channel').value;
+    const content = document.getElementById('edit-mkt-content').value.trim();
+    const btn = document.getElementById('edit-mkt-save-btn');
+    btn.disabled = true; btn.textContent = 'Saving…';
+    try {
+      await API.marketing.update(prop.id, listingId, { title, channel, content });
+      toast('Listing updated!', 'success');
+      closeModal();
+      renderTabMarketing(prop, tc);
+    } catch (err) {
+      toast(err.message, 'error');
+      btn.disabled = false; btn.textContent = 'Save Changes';
+    }
+  };
 }
 
 // ─── SIDEBAR TOGGLE ───────────────────────────────────────────────────────────

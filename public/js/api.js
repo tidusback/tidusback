@@ -149,5 +149,14 @@ const API = (() => {
       update: (pid, mid, data) => put(`/properties/${pid}/milestones/${mid}`, data),
       delete: (pid, mid) => del(`/properties/${pid}/milestones/${mid}`),
     },
+
+    // Marketing Plugin
+    marketing: {
+      list: (pid) => get(`/properties/${pid}/marketing/listings`),
+      generate: (pid, channel) => post(`/properties/${pid}/marketing/generate`, { channel }),
+      save: (pid, data) => post(`/properties/${pid}/marketing/listings`, data),
+      update: (pid, lid, data) => put(`/properties/${pid}/marketing/listings/${lid}`, data),
+      delete: (pid, lid) => del(`/properties/${pid}/marketing/listings/${lid}`),
+    },
   };
 })();

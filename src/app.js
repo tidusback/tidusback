@@ -12,6 +12,7 @@ const expensesRouter = require('./routes/expenses');
 const documentsRouter = require('./routes/documents');
 const compsRouter = require('./routes/comps');
 const milestonesRouter = require('./routes/milestones');
+const marketingRouter = require('./routes/marketing');
 const { requireAuth } = require('./middleware/auth');
 const { errorHandler, notFound } = require('./middleware/errorHandler');
 
@@ -56,6 +57,7 @@ app.use('/properties/:propertyId/expenses', requireAuth, expensesRouter);
 app.use('/properties/:propertyId/documents', requireAuth, documentsRouter);
 app.use('/properties/:propertyId/comps', requireAuth, compsRouter);
 app.use('/properties/:propertyId/milestones', requireAuth, milestonesRouter);
+app.use('/properties/:propertyId/marketing', requireAuth, marketingRouter);
 
 // SPA fallback — serve index.html for any non-API route (Express 5 wildcard syntax)
 app.get('/{*path}', (req, res, next) => {
